@@ -1,134 +1,143 @@
-import {
-	Editor,
-	MarkdownView,
-	MarkdownFileInfo,
-	Modal,
-	Notice,
-	Plugin,
-} from 'obsidian';
-import {
-	DEFAULT_SETTINGS,
-	MyPluginSettings,
-	SampleSettingTab,
-} from './settings';
-
-// Remember to rename these classes and interfaces!
+import { Notice, Plugin } from 'obsidian';
+import { extractTasksFromVault } from './parser';
+import { AutoSyncScheduler } from './scheduler';
+import { DEFAULT_SETTINGS, TasksGcalSyncSettingTab } from './settings';
+import { syncTasksToGoogleCalendar } from './sync';
+import { TasksGcalSyncSettings } from './types';
 
 /**
- * The plugin's entry point. Obsidian creates one instance of this class
- * when the plugin is enabled and calls {@link MyPlugin.onload}.
+ * Main entry point for the Tasks to Google Calendar plugin.
+ * Handles plugin lifecycle, command registration, ribbon toggle, and auto-sync scheduling.
  */
-export default class MyPlugin extends Plugin {
-	/** The current settings, loaded in {@link MyPlugin.onload}. */
-	settings!: MyPluginSettings;
+export default class TasksGcalSyncPlugin extends Plugin {
+	settings!: TasksGcalSyncSettings;
 
-	/**
-	 * Called when the plugin is enabled. Register commands, views and
-	 * event handlers here, so Obsidian can remove them when the plugin
-	 * is disabled.
-	 */
-	async onload() {
+	private ribbonIconEl: HTMLElement | null = null;
+	private scheduler: AutoSyncScheduler | null = null;
+	private isSyncing = false;
+
+	async onload(): Promise<void> {
 		await this.loadSettings();
 
-		// This creates an icon in the left ribbon.
-		this.addRibbonIcon('dice', 'Sample', (_evt: MouseEvent) => {
-			// Called when the user clicks the icon.
-			new Notice('This is a notice!');
-		});
+		this.scheduler = new AutoSyncScheduler(
+			() => this.settings,
+			() => {
+				void this.syncTasks(false);
+			},
+		);
 
-		// This adds a status bar item to the bottom of the app. Does not work on mobile apps.
-		const statusBarItemEl = this.addStatusBarItem();
-		statusBarItemEl.setText('Status bar text');
-
-		// This adds a simple command that can be triggered anywhere
 		this.addCommand({
-			id: 'open-modal-simple',
-			name: 'Open modal (simple)',
+			id: 'sync-tasks',
+			name: 'Sync tasks now',
 			callback: () => {
-				new SampleModal(this.app).open();
-			},
-		});
-		// This adds an editor command that can perform some operation on the current editor instance
-		this.addCommand({
-			id: 'replace-selected',
-			name: 'Replace selected content',
-			editorCallback: (
-				editor: Editor,
-				_ctx: MarkdownView | MarkdownFileInfo,
-			) => {
-				editor.replaceSelection('Sample editor command');
-			},
-		});
-		// This adds a complex command that can check whether the current state of the app allows execution of the command
-		this.addCommand({
-			id: 'open-modal-complex',
-			name: 'Open modal (complex)',
-			checkCallback: (checking: boolean) => {
-				// Conditions to check
-				const markdownView =
-					this.app.workspace.getActiveViewOfType(MarkdownView);
-				if (markdownView) {
-					// If checking is true, we're simply "checking" if the command can be run.
-					// If checking is false, then we want to actually perform the operation.
-					if (!checking) {
-						new SampleModal(this.app).open();
-					}
-
-					// This command will only show up in Command Palette when the check function returns true
-					return true;
-				}
-				return false;
+				void this.syncTasks(true);
 			},
 		});
 
-		// This adds a settings tab so the user can configure various aspects of the plugin
-		this.addSettingTab(new SampleSettingTab(this.app, this));
+		this.addSettingTab(new TasksGcalSyncSettingTab(this.app, this));
+		this.updateRibbonIcon();
+		this.configureAutoSync();
 
-		// If the plugin hooks up any global DOM events (on parts of the app that doesn't belong to this plugin)
-		// Using this function will automatically remove the event listener when this plugin is disabled.
-		this.registerDomEvent(activeDocument, 'click', (_evt: MouseEvent) => {
-			new Notice('Click');
+		this.app.workspace.onLayoutReady(() => {
+			this.scheduler?.scheduleStartupSync(this.settings);
 		});
 
-		// When registering intervals, this function will automatically clear the interval when the plugin is disabled.
-		this.registerInterval(
-			window.setInterval(() => console.log('setInterval'), 5 * 60 * 1000),
-		);
+		this.register(() => {
+			this.scheduler?.stop();
+		});
 	}
 
-	/**
-	 * Called when the plugin is disabled. Anything registered with the
-	 * `register*` helpers is cleaned up automatically.
-	 */
-	onunload() {}
-
-	/**
-	 * Loads the saved settings, filling in a default for every value that
-	 * has not been saved yet.
-	 */
-	async loadSettings() {
-		this.settings = Object.assign(
-			{},
-			DEFAULT_SETTINGS,
-			(await this.loadData()) as Partial<MyPluginSettings>,
-		);
+	onunload(): void {
+		this.scheduler?.stop();
+		this.removeRibbonIcon();
 	}
 
-	/** Saves the current settings to the plugin's `data.json`. */
-	async saveSettings() {
+	async loadSettings(): Promise<void> {
+		const saved = (await this.loadData()) as Partial<TasksGcalSyncSettings> | null;
+		this.settings = {
+			...DEFAULT_SETTINGS,
+			...(saved ?? {}),
+		};
+
+		// Preserve existing users' interval setting if saved before `autoSyncMode` existed.
+		if (
+			saved &&
+			saved.autoSyncMode === undefined &&
+			typeof saved.autoSyncIntervalMinutes === 'number' &&
+			saved.autoSyncIntervalMinutes > 0
+		) {
+			this.settings.autoSyncMode = 'interval';
+		}
+
+		if (this.settings.autoSyncMode === 'interval' && this.settings.autoSyncIntervalMinutes <= 0) {
+			this.settings.autoSyncIntervalMinutes = 60;
+		}
+	}
+
+	async saveSettings(): Promise<void> {
 		await this.saveData(this.settings);
 	}
-}
 
-/** A modal that shows a short message, opened by the sample commands. */
-class SampleModal extends Modal {
-	onOpen() {
-		const { contentEl } = this;
-		contentEl.setText('Woah!');
+	/** Adds or removes the left ribbon sync button based on settings. */
+	updateRibbonIcon(): void {
+		this.removeRibbonIcon();
+		if (!this.settings.showRibbonIcon) {
+			return;
+		}
+		this.ribbonIconEl = this.addRibbonIcon(
+			'calendar-check',
+			'Sync tasks to calendar',
+			() => {
+				void this.syncTasks(true);
+			},
+		);
 	}
 
-	onClose() {
-		const { contentEl } = this;
-		contentEl.empty();
+	/** Starts, updates, or stops the background auto-sync schedule. */
+	configureAutoSync(): void {
+		this.scheduler?.configure(this.settings);
+	}
+
+	/** Extracts tasks from the vault and syncs them to Google Calendar. */
+	async syncTasks(showNotices: boolean): Promise<void> {
+		if (this.isSyncing) {
+			if (showNotices) {
+				new Notice('Task sync is already in progress.');
+			}
+			return;
+		}
+
+		this.isSyncing = true;
+		try {
+			const tasks = await extractTasksFromVault(this.app, this.settings);
+			const response = await syncTasksToGoogleCalendar(tasks, this.settings);
+			this.scheduler?.recordSyncCompleted();
+
+			if (showNotices) {
+				const stats = response.stats;
+				if (stats) {
+					new Notice(
+						`Synced ${tasks.length} tasks: ${stats.created} created, ${stats.updated} updated, ${stats.deleted} deleted.`,
+					);
+				} else {
+					new Notice(`Synced ${tasks.length} tasks.`);
+				}
+			}
+		} catch (err) {
+			const message = err instanceof Error ? err.message : String(err);
+			console.error('Tasks to Google Calendar sync failed:', err);
+			if (showNotices) {
+				new Notice(`Task sync failed: ${message}`);
+			}
+		} finally {
+			this.isSyncing = false;
+		}
+	}
+
+	private removeRibbonIcon(): void {
+		if (this.ribbonIconEl) {
+			this.ribbonIconEl.remove();
+			this.ribbonIconEl = null;
+		}
 	}
 }

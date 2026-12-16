@@ -1,108 +1,88 @@
-# Obsidian Sample Plugin
+# Tasks to Google Calendar
 
-This is a sample plugin for Obsidian (https://obsidian.md).
+A simple Obsidian Plugin that automatically detects dated tasks in your Obsidian vault and sync them to Google Calendar through your own private Google Apps Script.
 
-This project uses TypeScript to provide type checking and documentation.
-The repo depends on the latest plugin API (obsidian.d.ts) in TypeScript Definition format, which contains TSDoc comments describing what it does.
+## Features
 
-This sample plugin demonstrates some of the basic functionality the plugin API can do.
+- **Flexible task syntax**
+  - Obsidian Tasks emoji dates: `📅 2026-12-16` (due), `⏳ 2026-12-16` (scheduled), `🛫 2026-12-16` (start)
+  - Dataview inline fields: `[due:: 2026-12-16]`, `(scheduled:: 2026-12-16)`, `[start:: 2026-12-16]`
+  - Plain ISO dates: `- [ ] Submit report 2026-12-16` (ignores completion `✅` and creation `➕` dates)
+  - Optional times: time ranges (`14:00-15:00`, `⏰ 09:00 - 10:30`, `@14:00-15:00`) or single start times (`📅 2026-12-16 14:30`, `⏰ 14:30`, `@14:30`) using a configurable default duration
+- **Duplicate-free**: Each event is associated with an unique taskID.
+- **Define your own scope**: Sync your whole vault or limit to specific folders and/or tags.
+- **Flexible triggers**: Sync on demand via the command palette, an optional button, on vault startup, on a fixed interval, or at specific daily times.
+- **Desktop and mobile support**
 
-- Adds a ribbon icon, which shows a Notice when clicked.
-- Adds a command "Open modal (simple)" which opens a Modal.
-- Adds a plugin setting tab to the settings page.
-- Registers a global click event and outputs a Notice on click.
-- Registers a global interval which logs 'setInterval' to the console.
 
-## First time developing plugins?
+## Setup (1-3 minutes)
 
-Quick starting guide for new plugin devs:
+### Step 1: Deploy your Google Apps Script
 
-- Check if [someone already developed a plugin for what you want](https://obsidian.md/plugins)! There might be an existing plugin similar enough that you can partner up with.
-- Make a copy of this repo as a template with the "Use this template" button (login to GitHub if you don't see it).
-- Clone your repo to a local development folder. For convenience, you can place this folder in your `.obsidian/plugins/your-plugin-name` folder.
-- Install NodeJS, then run `npm i` in the command line under your repo folder.
-- Run `npm run dev` to compile your plugin from `src/main.ts` to `main.js`.
-- Make changes to `src/main.ts` (or create new `.ts` files). Those changes should be automatically compiled into `main.js`.
-- Reload Obsidian to load the new version of your plugin.
-- Enable plugin in settings window.
-- For updates to the Obsidian API run `npm update` in the command line under your repo folder.
+You host the small sync endpoint in your own Google account using [`apps-script/Code.gs`](apps-script/Code.gs):
 
-## Releasing new releases
+1. Open [Google Apps Script](https://script.google.com) and select **New project**.
+2. Replace the default contents of `Code.gs` with the full contents of [`apps-script/Code.gs`](apps-script/Code.gs) from this repository and save.
+3. Configure your secret token (choose either method):
+   - **Automatic**: Select `generateSyncToken` in the toolbar dropdown and click **Run**. Authorize Google Calendar access when prompted, then copy the generated `SYNC_TOKEN` from the execution log (or from **Project Settings → Script Properties**).
+   - **Manual**: Open **Project Settings** (gear icon) → **Script Properties** → **Add script property** with Property `SYNC_TOKEN` and a strong random password as Value.
+4. *(Recommended)* In **Project Settings**, check **Show "appsscript.json" manifest file in editor** or verify that the project's **Time zone** matches your Google Calendar time zone so all-day events land on the expected date.
+5. Select **Deploy → New deployment**:
+   - Type: **Web app**
+   - Execute as: **Me**
+   - Who has access: **Anyone** *(required so Obsidian can send POST requests; every request is authenticated using your `SYNC_TOKEN`)*
+6. Select **Deploy**, authorize your account if prompted, and copy the **Web app URL** (ends with `/exec`).
 
-- Update your `manifest.json` with your new version number, such as `1.0.1`, and the minimum Obsidian version required for your latest release.
-- Update your `versions.json` file with `"new-plugin-version": "minimum-obsidian-version"` so older versions of Obsidian can download an older version of your plugin that's compatible.
-- Create new GitHub release using your new version number as the "Tag version". Use the exact version number, don't include a prefix `v`. See here for an example: https://github.com/obsidianmd/obsidian-sample-plugin/releases
-- Upload the files `manifest.json`, `main.js`, `styles.css` as binary attachments. Note: The manifest.json file must be in two places, first the root path of your repository and also in the release.
-- Publish the release.
+> **Note:** Never share or commit your personal `SYNC_TOKEN` or Web app URL.
 
-> You can simplify the version bump process by running `npm version patch`, `npm version minor` or `npm version major` after updating `minAppVersion` manually in `manifest.json`.
-> The command will bump version in `manifest.json` and `package.json`, and add the entry for the new version to `versions.json`
+### Step 2: Configure the plugin in Obsidian
 
-## Adding your plugin to the community plugin list
+1. Open **Settings → Community plugins** and enable **Tasks to Google Calendar**.
+2. Open **Settings → Tasks to Google Calendar** and fill in:
+   - **Web app URL**: Paste the `/exec` URL from Step 1.
+   - **Secret token**: Paste your `SYNC_TOKEN`.
+   - **Target calendar name**: Enter a calendar name (default: `Obsidian Tasks`; created automatically if it does not exist) or `primary` for your default Google Calendar.
+3. Select **Test connection** to confirm Obsidian can reach your script and access the target calendar.
+4. Optionally configure **Folders to scan**, **Tag filter**, **Completed tasks**, **Delete removed tasks**, **Default event duration**, **Auto-sync schedule** (fixed interval or specific times of day), **Sync on startup**, and **Show ribbon icon**.
+5. Run **Tasks to Google Calendar: Sync tasks now** from the Command Palette or click the calendar icon in the left ribbon.
 
-- Check the [plugin guidelines](https://docs.obsidian.md/Plugins/Releasing/Plugin+guidelines).
-- Publish an initial version.
-- Make sure you have a `README.md` file in the root of your repo.
-- Make a pull request at https://github.com/obsidianmd/obsidian-releases to add your plugin.
+## Installation
 
-## How to use
+### From Community Plugins *(once listed)*
 
-- Clone this repo.
-- Make sure your NodeJS is at least v18 (`node --version`).
-- `npm i` to install dependencies.
-- `npm run dev` to start compilation in watch mode.
+1. Open **Settings → Community plugins → Browse**.
+2. Search for **Tasks to Google Calendar**.
+3. Select **Install**, then **Enable**.
 
-## Manually installing the plugin
+### Using BRAT (beta testing)
 
-- Copy over `main.js`, `styles.css`, `manifest.json` to your vault `VaultFolder/.obsidian/plugins/your-plugin-id/`.
+1. Install the [BRAT](https://github.com/TfTHacker/obsidian42-brat) plugin.
+2. Open **Settings → BRAT → Add Beta plugin**.
+3. Enter `https://github.com/dkongad/tasks-gcal-sync` and select **Add Plugin**.
 
-## Improve code quality with eslint
+### Manual installation
 
-- [ESLint](https://eslint.org/) is a tool that analyzes your code to quickly find problems. You can run ESLint against your plugin to find common bugs and ways to improve your code.
-- This project already has eslint preconfigured, you can invoke a check by running`npm run lint`
-- Together with a custom eslint [plugin](https://github.com/obsidianmd/eslint-plugin) for Obsidan specific code guidelines.
-- A GitHub action is preconfigured to automatically lint every commit on all branches.
+1. Download `main.js` and `manifest.json` from the latest GitHub release.
+2. Copy both files into `<your-vault>/.obsidian/plugins/tasks-gcal-sync/`.
+3. Reload Obsidian and enable **Tasks to Google Calendar** under **Settings → Community plugins**.
 
-## Document your code with TSDoc
+## Privacy & network disclosure
 
-- The sample code documents its classes, functions and settings with [TSDoc](https://tsdoc.org/) comments (`/** ... */`).
-- Your editor shows these comments when you hover over a name or pick it from autocomplete, the same way it shows the documentation in `obsidian.d.ts`.
-- You can document your own code the same way if you like. It is optional, and most helpful where a name alone does not explain what something does.
+- **External service used**: This plugin communicates only with the **Google Apps Script Web App URL** that you personally deploy in your own Google account (`https://script.google.com/macros/s/.../exec`).
+- **When network requests occur**: Requests are made only when you manually run a sync, select **Test connection**, or enable **Sync on startup** / an **Auto-sync schedule** (fixed interval or daily times). No network requests occur if the plugin is unconfigured.
+- **Data transmitted**: Only the extracted task fields matching your configured filters—task title, date/time, completion status, inline tags, source file path and line number, and a deterministic task ID—along with your configured target calendar name and `SYNC_TOKEN`. Full note contents and unmatched files are never sent.
+- **No third parties or telemetry**: No data is sent to the plugin author or any third-party analytics or relay service.
+- **Local storage**: Your Web app URL and secret token are stored locally in `<your-vault>/.obsidian/plugins/tasks-gcal-sync/data.json`. Do not commit `data.json` to public repositories.
 
-## Funding URL
+## Development
 
-You can include funding URLs where people who use your plugin can financially support it.
-
-The simple way is to set the `fundingUrl` field to your link in your `manifest.json` file:
-
-```json
-{
-	"fundingUrl": "https://buymeacoffee.com"
-}
+```bash
+npm install
+npm run dev      # Watch mode
+npm run build    # Type-check + production bundle (main.js)
+npm run lint     # Run ESLint with eslint-plugin-obsidianmd
 ```
 
-If you have multiple URLs, you can also do:
+## License
 
-```json
-{
-	"fundingUrl": {
-		"Buy Me a Coffee": "https://buymeacoffee.com",
-		"GitHub Sponsor": "https://github.com/sponsors",
-		"Patreon": "https://www.patreon.com/"
-	}
-}
-```
-
-## API Documentation
-
-See https://docs.obsidian.md
-
-## Contributing to this sample plugin
-
-Only collaborators can open pull requests in this repository. To propose a change:
-
-1. Fork the repository and commit the change on a branch in your fork.
-2. [Open an issue](https://github.com/obsidianmd/obsidian-sample-plugin/issues/new) that explains the change and why it is needed, and links your branch or commit.
-3. A maintainer reviews the proposal and, if it is accepted, lands the change.
-
-If you created your plugin from this template, remove this section from your README.
+Released under the [MIT License](LICENSE).
