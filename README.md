@@ -48,7 +48,7 @@ You host the small sync endpoint in your own Google account using [`apps-script/
 
 ## Installation
 
-### From Community Plugins *(once listed)*
+### From Community Plugins 
 
 1. Open **Settings → Community plugins → Browse**.
 2. Search for **Tasks to Google Calendar**.
@@ -86,3 +86,8 @@ npm run lint     # Run ESLint with eslint-plugin-obsidianmd
 ## License
 
 Released under the [MIT License](LICENSE).
+
+## Acknowledgments
+
+This effort was supported in part by complimentary access to Google Antigravity to accelerate development workflows. 
+
